@@ -97,6 +97,8 @@ public final class WatchLink {
     }
 
     /** Registro dos ultimos eventos da conexao, pra diagnostico. */
+    public void note(String s) { log(s); }
+
     public synchronized String logText() {
         StringBuilder sb = new StringBuilder();
         for (String l : logLines) sb.append(l).append('\n');

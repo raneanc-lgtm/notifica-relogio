@@ -10,18 +10,14 @@ import android.service.notification.StatusBarNotification;
 
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
-import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
-import java.util.Map;
 import java.util.Set;
 
 /** O Android chama isso a cada notificacao nova. Nada fica rodando em loop. */
 public class NotifService extends NotificationListenerService {
     private String lastKey = "";
     private long lastTime;
-    /** hora da ultima mensagem ja enviada por conversa: repostagem/resposta nao reenvia */
-    private final Map<String, Long> sentUpTo = new HashMap<>();
 
     @Override
     public void onListenerConnected() {
@@ -39,15 +35,11 @@ public class NotifService extends NotificationListenerService {
         if ((n.flags & Notification.FLAG_GROUP_SUMMARY) != 0) return; // "Novas mensagens: 5"
 
         Bundle ex = n.extras;
-        // barra de progresso ("Enviando arquivo...", backup) nao e mensagem
-        if (ex.getInt(Notification.EXTRA_PROGRESS_MAX, 0) > 0 || ex.getBoolean(Notification.EXTRA_PROGRESS_INDETERMINATE, false)) return;
-        String cat = n.category == null ? "" : n.category;
-        if (cat.equals(Notification.CATEGORY_PROGRESS) || cat.equals(Notification.CATEGORY_SERVICE)
-                || cat.equals(Notification.CATEGORY_STATUS) || cat.equals(Notification.CATEGORY_SYSTEM)
-                || cat.equals(Notification.CATEGORY_TRANSPORT) || cat.equals(Notification.CATEGORY_ERROR)) return;
-        String pkg = sbn.getPackageName();
-        boolean whats = pkg.startsWith("com.whatsapp");
-        if (whats && !cat.equals(Notification.CATEGORY_MESSAGE)) return; // so mensagens do WhatsApp
+        // barra de progresso ("Enviando arquivo...") nao e mensagem
+        if (ex.getInt(Notification.EXTRA_PROGRESS_MAX, 0) > 0 || Notification.CATEGORY_PROGRESS.equals(n.category)) {
+            skip("progresso", ex);
+            return;
+        }
         String title = str(ex.getCharSequence(Notification.EXTRA_TITLE));
         String text = str(ex.getCharSequence(Notification.EXTRA_TEXT));
         if (text.isEmpty()) text = str(ex.getCharSequence(Notification.EXTRA_BIG_TEXT));
@@ -60,18 +52,9 @@ public class NotifService extends NotificationListenerService {
             // ultima mensagem e minha (resposta, arquivo que enviei)? nao avisa
             String self = str(ex.getCharSequence("android.selfDisplayName")).toLowerCase(Locale.ROOT);
             String sl = sender.toLowerCase(Locale.ROOT);
-            if (sl.equals("você") || sl.equals("voce") || sl.equals("you") || (!self.isEmpty() && sl.equals(self))) return;
-            if (sender.isEmpty()) {
-                for (int i = 0; i < msgs.length - 1; i++)
-                    if (msgs[i] instanceof Bundle && !senderOf((Bundle) msgs[i]).isEmpty()) return; // so eu falei por ultimo
-            }
-            // mesma mensagem reapresentada (lida, respondida, atualizada): ja foi enviada
-            long when = last.getLong("time", 0);
-            if (when > 0) {
-                Long done = sentUpTo.get(sbn.getKey());
-                if (done != null && when <= done) return;
-                sentUpTo.put(sbn.getKey(), when);
-                if (sentUpTo.size() > 200) sentUpTo.clear();
+            if (sl.equals("você") || sl.equals("voce") || sl.equals("you") || (!self.isEmpty() && sl.equals(self))) {
+                skip("mensagem minha", ex);
+                return;
             }
             String msgText = str(last.getCharSequence("text"));
             String convo = str(ex.getCharSequence(Notification.EXTRA_CONVERSATION_TITLE));
@@ -93,8 +76,14 @@ public class NotifService extends NotificationListenerService {
         lastKey = key;
         lastTime = now;
 
+        WatchLink.get(this).note("Aviso de " + title);
         // o relogio guarda ate 120 bytes por aviso: texto maior vai em partes, na ordem
         WatchLink.get(this).sendNotificationParts(Packet.APP_WHATSAPP, title, splitText(text, 112, 4));
+    }
+
+    /** Anota no diagnostico por que um aviso nao foi pro relogio. */
+    private void skip(String why, Bundle ex) {
+        WatchLink.get(this).note("Ignorado (" + why + "): " + str(ex.getCharSequence(Notification.EXTRA_TITLE)));
     }
 
     private static String senderOf(Bundle b) {
