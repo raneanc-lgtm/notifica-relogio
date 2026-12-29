@@ -300,6 +300,16 @@ public final class WatchLink {
         enqueue(app, title, body);
     }
 
+    /** Texto longo em varias partes, na ordem; o jeito de vibrar (Prefs.vibes) vale pro conjunto. */
+    public synchronized void sendNotificationParts(int app, String title, java.util.List<String> parts) {
+        int times = Prefs.vibes(ctx);
+        for (int i = 1; i < times; i++) {
+            final long d = 700L * i * parts.size();
+            main.postDelayed(() -> { for (String p : parts) enqueue(app, title, p); }, d);
+        }
+        for (String p : parts) enqueue(app, title, p);
+    }
+
     // ---------- teste de icones (temporario) ----------
     public static final int ICON_TEST_LAST = 40;
     private int iconTestNext = -1;
