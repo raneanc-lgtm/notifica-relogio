@@ -44,6 +44,17 @@ public class NotifService extends NotificationListenerService {
         String text = str(ex.getCharSequence(Notification.EXTRA_TEXT));
         if (text.isEmpty()) text = str(ex.getCharSequence(Notification.EXTRA_BIG_TEXT));
 
+        // avisos de sistema do WhatsApp ("Procurando novas mensagens...") nao sao mensagem
+        String tl = title.toLowerCase(Locale.ROOT), xl = text.toLowerCase(Locale.ROOT);
+        boolean noContact = tl.equals("whatsapp") || tl.equals("whatsapp business");
+        if (xl.contains("procurando novas mensagens") || xl.contains("checking for new messages")
+                || xl.contains("verificando novas mensagens") || xl.contains("buscando novas mensagens")
+                || (noContact && (xl.contains("whatsapp web") || xl.contains("fazendo backup")
+                || xl.contains("backup") || xl.contains("sincroniz")))) {
+            skip("aviso do sistema", ex);
+            return;
+        }
+
         // Conversas (WhatsApp etc.): pega quem mandou e o texto da ultima mensagem
         Parcelable[] msgs = ex.getParcelableArray(Notification.EXTRA_MESSAGES);
         if (msgs != null && msgs.length > 0 && msgs[msgs.length - 1] instanceof Bundle) {
