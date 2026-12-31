@@ -169,7 +169,7 @@ public class MainActivity extends Activity {
         LinearLayout tela = page(content, 2);
 
         LinearLayout cDial = card(tela, "Fundo da tela com foto",
-                "O centro da foto vira o fundo redondo do relógio. O envio leva uns 20 segundos.");
+                "Ajuste a foto, ponha filtro e texto e mande. O envio leva uns 20 segundos.");
         preview = new ImageView(this);
         LinearLayout.LayoutParams plp = new LinearLayout.LayoutParams(dp(170), dp(170));
         plp.topMargin = dp(10);
@@ -203,7 +203,7 @@ public class MainActivity extends Activity {
         paintSwatches();
         cDial.addView(label("Posição da hora"));
         cDial.addView(segmented(new String[]{"Em cima", "Embaixo"}, Prefs.dialPosition(this), i -> Prefs.setDialPosition(this, i)));
-        cDial.addView(primaryBtn("Escolher foto e mandar", v -> {
+        cDial.addView(primaryBtn("Escolher foto", v -> {
             if (WatchLink.get(this).isSendingDial()) { toast("Espera terminar o envio atual"); return; }
             Intent pick = new Intent(Intent.ACTION_GET_CONTENT).setType("image/*").addCategory(Intent.CATEGORY_OPENABLE);
             startActivityForResult(Intent.createChooser(pick, "Escolha a foto"), PICK_PHOTO);
@@ -399,62 +399,20 @@ public class MainActivity extends Activity {
     protected void onActivityResult(int rc, int res, Intent data) {
         super.onActivityResult(rc, res, data);
         if (rc != PICK_PHOTO || res != RESULT_OK || data == null || data.getData() == null) return;
-        Uri uri = data.getData();
-        showStatus("Preparando a foto…");
-        new Thread(() -> {
-            try {
-                Bitmap photo = loadScaled(uri, 1080);
-                if (photo == null) throw new Exception("não consegui abrir essa foto");
-                Bitmap shown = Dial.round(photo, Dial.SIZE);
-                byte[] file = Dial.build(photo, Prefs.dialColor(this), Prefs.dialPosition(this));
-                photo.recycle();
-                h.post(() -> {
-                    preview.setImageBitmap(shown);
-                    preview.setVisibility(View.VISIBLE);
-                    String err = WatchLink.get(this).startDial(file);
-                    if (err != null) {
-                        showStatus(err);
-                        toast(err);
-                    }
-                });
-            } catch (Exception e) {
-                h.post(() -> toast("Erro: " + e.getMessage()));
-            }
-        }).start();
-    }
-
-    /** Abre a foto ja reduzida (fotos de celular sao enormes). */
-    private Bitmap loadScaled(Uri uri, int max) throws Exception {
-        BitmapFactory.Options o = new BitmapFactory.Options();
-        o.inJustDecodeBounds = true;
-        try (InputStream in = getContentResolver().openInputStream(uri)) { BitmapFactory.decodeStream(in, null, o); }
-        int sample = 1;
-        while (Math.min(o.outWidth, o.outHeight) / (sample * 2) >= max) sample *= 2;
-        BitmapFactory.Options o2 = new BitmapFactory.Options();
-        o2.inSampleSize = sample;
-        Bitmap b;
-        try (InputStream in = getContentResolver().openInputStream(uri)) { b = BitmapFactory.decodeStream(in, null, o2); }
-        if (b == null) return null;
-        int rot = 0;
-        try (InputStream in = getContentResolver().openInputStream(uri)) {
-            int or = new ExifInterface(in).getAttributeInt(ExifInterface.TAG_ORIENTATION, ExifInterface.ORIENTATION_NORMAL);
-            if (or == ExifInterface.ORIENTATION_ROTATE_90) rot = 90;
-            else if (or == ExifInterface.ORIENTATION_ROTATE_180) rot = 180;
-            else if (or == ExifInterface.ORIENTATION_ROTATE_270) rot = 270;
-        } catch (Exception ignored) {}
-        if (rot != 0) {
-            Matrix m = new Matrix();
-            m.postRotate(rot);
-            Bitmap r = Bitmap.createBitmap(b, 0, 0, b.getWidth(), b.getHeight(), m, true);
-            if (r != b) b.recycle();
-            b = r;
-        }
-        return b;
+        // abre o editor: ajustar, filtro e texto antes de mandar
+        Intent edit = new Intent(this, EditorActivity.class);
+        edit.setData(data.getData());
+        edit.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+        startActivity(edit);
     }
 
     @Override
     protected void onResume() {
         super.onResume();
+        if (EditorActivity.lastPreview != null) {
+            preview.setImageBitmap(EditorActivity.lastPreview);
+            preview.setVisibility(View.VISIBLE);
+        }
         updateAppsText();
         boolean ok = notifAccess();
         notifTv.setText(ok ? "Liberado" : "Ainda não liberado. Toque abaixo e ative \"Notifica Relógio\".");
